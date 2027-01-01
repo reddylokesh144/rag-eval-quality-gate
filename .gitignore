@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.deepeval/
+.env
+eval_results.json
+pr_comment.md
+.idea

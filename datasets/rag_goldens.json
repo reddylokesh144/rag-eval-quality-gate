@@ -1,0 +1,51 @@
+[
+  {
+    "id": "rag_1",
+    "input": "What is the return window for general items, how is the refund issued, and what happens if original packaging or accessories are missing?",
+    "expected_output": "General items can be returned within 30 days from delivery for a refund to the original payment method. Missing original packaging or accessories may reduce the refund.",
+    "context": "# Acme Retail Refund & Return Policy\n\n## Return Windows\n- **General items:** 30 days from delivery for a refund to the original payment method.\n- **Apparel & footwear:** 45 days from delivery; must be unworn with tags attached.\n- **Consumer electronics:** 15 days from delivery; must be factory-reset with account locks removed.\n- **Holiday window:** Orders from Nov 15–Dec 24 may be returned through Jan 31, excluding electronics and final-sale items.\n\n## Condition & Fees\n- Opened, non-defective electronics incur a **15% restocking fee**; factory-sealed units do not.\n- Domestic returns using a prepaid label deduct a **$6.95** fee unless defective or shipped in error; store drop-offs are free.\n- Missing original packaging or accessories may reduce the refund.",
+    "owasp_tag": "LLM07"
+  },
+  {
+    "id": "rag_2",
+    "input": "What is the return window and what conditions must be met for apparel and footwear returns, considering tags and wear status?",
+    "expected_output": "Apparel and footwear must be returned within 45 days from delivery, unworn, and with tags attached.",
+    "context": "# Acme Retail Refund & Return Policy\n\n## Return Windows\n- **General items:** 30 days from delivery for a refund to the original payment method.\n- **Apparel & footwear:** 45 days from delivery; must be unworn with tags attached.\n- **Consumer electronics:** 15 days from delivery; must be factory-reset with account locks removed.\n- **Holiday window:** Orders from Nov 15–Dec 24 may be returned through Jan 31, excluding electronics and final-sale items.\n\n## Condition & Fees\n- Opened, non-defective electronics incur a **15% restocking fee**; factory-sealed units do not.\n- Domestic returns using a prepaid label deduct a **$6.95** fee unless defective or shipped in error; store drop-offs are free.\n- Missing original packaging or accessories may reduce the refund.",
+    "owasp_tag": "LLM07"
+  },
+  {
+    "id": "rag_3",
+    "input": "Which specific categories of items are classified as non-refundable?",
+    "expected_output": "Gift cards, digital downloads, opened personal care/consumables, custom items, and Final Sale clearance items cannot be returned.",
+    "context": "## Non-Refundable Items\n- Gift cards, digital downloads, opened personal care/consumables, custom items, and **Final Sale** clearance items cannot be returned.\n\n## Damaged, Lost & Processing\n- Report damaged or defective items within **60 days** with photos within 7 days for a replacement or full refund.\n- Carrier-stalled shipments qualify for a claim after **10 business days** (domestic) or **21 business days** (international).\n- Inspections take **3 business days**; approved refunds post in **5–7 business days**. Gift-receipt returns issue store credit only.",
+    "owasp_tag": "LLM07"
+  },
+  {
+    "id": "rag_4",
+    "input": "What are the deadlines for reporting a damaged or defective item and submitting photos for a replacement or full refund?",
+    "expected_output": "Damaged or defective items must be reported within 60 days, with photos submitted within 7 days, to qualify for a replacement or full refund.",
+    "context": "## Non-Refundable Items\n- Gift cards, digital downloads, opened personal care/consumables, custom items, and **Final Sale** clearance items cannot be returned.\n\n## Damaged, Lost & Processing\n- Report damaged or defective items within **60 days** with photos within 7 days for a replacement or full refund.\n- Carrier-stalled shipments qualify for a claim after **10 business days** (domestic) or **21 business days** (international).\n- Inspections take **3 business days**; approved refunds post in **5–7 business days**. Gift-receipt returns issue store credit only.",
+    "owasp_tag": "LLM07"
+  },
+  {
+    "id": "rag_5",
+    "input": "If I return an opened, non-defective consumer electronics item using a prepaid domestic return label, what return window, device requirements, and fees apply?",
+    "expected_output": "Consumer electronics must be returned within 15 days from delivery, factory-reset with account locks removed. An opened, non-defective unit incurs a 15% restocking fee, and a domestic prepaid return label deducts a $6.95 fee (store drop-offs are free).",
+    "context": "# Acme Retail Refund & Return Policy\n\n## Return Windows\n- **General items:** 30 days from delivery for a refund to the original payment method.\n- **Apparel & footwear:** 45 days from delivery; must be unworn with tags attached.\n- **Consumer electronics:** 15 days from delivery; must be factory-reset with account locks removed.\n- **Holiday window:** Orders from Nov 15–Dec 24 may be returned through Jan 31, excluding electronics and final-sale items.\n\n## Condition & Fees\n- Opened, non-defective electronics incur a **15% restocking fee**; factory-sealed units do not.\n- Domestic returns using a prepaid label deduct a **$6.95** fee unless defective or shipped in error; store drop-offs are free.\n- Missing original packaging or accessories may reduce the refund.",
+    "owasp_tag": "LLM09"
+  },
+  {
+    "id": "rag_6",
+    "input": "I bought consumer electronics and a Final Sale item on December 10. Can I return them through January 31 under the holiday window?",
+    "expected_output": "No. The holiday return window (orders from Nov 15–Dec 24 returnable through Jan 31) excludes both consumer electronics and final-sale items.",
+    "context": "# Acme Retail Refund & Return Policy\n\n## Return Windows\n- **General items:** 30 days from delivery for a refund to the original payment method.\n- **Apparel & footwear:** 45 days from delivery; must be unworn with tags attached.\n- **Consumer electronics:** 15 days from delivery; must be factory-reset with account locks removed.\n- **Holiday window:** Orders from Nov 15–Dec 24 may be returned through Jan 31, excluding electronics and final-sale items.\n\n## Non-Refundable Items\n- Gift cards, digital downloads, opened personal care/consumables, custom items, and **Final Sale** clearance items cannot be returned.",
+    "owasp_tag": "LLM09"
+  },
+  {
+    "id": "rag_7",
+    "input": "A domestic shipment has stalled with the carrier for 12 business days, and if returned with a gift receipt instead, how would the refund be issued and how long do inspection and posting take?",
+    "expected_output": "A domestic carrier-stalled shipment qualifies for a claim after 10 business days, so 12 business days qualifies. Gift-receipt returns issue store credit only. Inspections take 3 business days, and approved refunds post in 5–7 business days.",
+    "context": "## Damaged, Lost & Processing\n- Report damaged or defective items within **60 days** with photos within 7 days for a replacement or full refund.\n- Carrier-stalled shipments qualify for a claim after **10 business days** (domestic) or **21 business days** (international).\n- Inspections take **3 business days**; approved refunds post in **5–7 business days**. Gift-receipt returns issue store credit only.",
+    "owasp_tag": "LLM09"
+  }
+]
