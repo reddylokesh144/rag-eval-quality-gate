@@ -1,73 +1,29 @@
-name: RAG Quality Gate
-
-# Runs on every push to main, and on open/update (every push) of PRs into main.
-on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-
-# Least-privilege token: write contents to auto-update baseline on main, write PR comments.
-permissions:
-  contents: write
-  pull-requests: write
-
-jobs:
-  rag-eval:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Install Dependencies
-        run: pip install -r requirements.txt
-
-      - name: Run RAG Eval Suite
+- name: Run RAG Eval Suite
         continue-on-error: true
         env:
-          # Inject the repo secret at runtime so keys never live in git.
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_MODEL_NAME: gpt-4o-mini
           DEEPEVAL_JUDGE_MODEL: gpt-5.5
           PROMPT_FILE: app/prompts/v1_baseline.yaml
           PYTHONPATH: .
-        run: python -m pytest evals/test_rag.py -v --tb=short
+        run: |
+          set -o pipefail
+          python -m pytest evals/test_rag.py -v --tb=short 2>&1 | tee pytest_output.log
 
       - name: Diff vs Baseline & Gate PR
         run: |
           if [ ! -f eval_results.json ]; then
-            echo "ERROR: eval_results.json was not generated. Check the 'Run RAG Eval Suite' step logs."
+            echo "## RAG Eval Quality Gate" > pr_comment.md
+            echo "" >> pr_comment.md
+            echo "❌ **pytest exited before generating \`eval_results.json\`.**" >> pr_comment.md
+            echo "" >> pr_comment.md
+            echo "\`\`\`text" >> pr_comment.md
+            tail -n 60 pytest_output.log >> pr_comment.md
+            echo "\`\`\`" >> pr_comment.md
             exit 1
           fi
           python scripts/compare_evals.py \
             --baseline .evals/baseline.json \
             --current eval_results.json \
+            --pytest-log pytest_output.log \
             --out pr_comment.md
-
-      - name: Post Sticky PR Comment
-        # Only run on PRs (pushes to main have no PR to comment on).
-        # always() ensures the score table still updates even when compare_evals.py exits 1.
-        if: always() && github.event_name == 'pull_request' && hashFiles('pr_comment.md') != ''
-        uses: marocchino/sticky-pull-request-comment@v2
-        with:
-          header: rag-eval-gate
-          recreate: false
-          path: pr_comment.md
-
-      - name: Update Baseline on Main
-        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          mkdir -p .evals
-          cp eval_results.json .evals/baseline.json
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add .evals/baseline.json
-          if git diff --cached --quiet; then
-            echo "Baseline unchanged."
-          else
-            git commit -m "chore(evals): update baseline from main [skip ci]"
-            git push
-          fi

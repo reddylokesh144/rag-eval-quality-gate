@@ -19,21 +19,33 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--baseline", required=True)
     parser.add_argument("--current", required=True)
+    parser.add_argument("--pytest-log", default="pytest_output.log")
     parser.add_argument("--out", default="pr_comment.md")
     args = parser.parse_args()
 
     base = _load_by_id(args.baseline)
     curr = _load_by_id(args.current)
 
-    lines = [
-        "## RAG Eval Quality Gate",
-        "",
+    lines = ["## RAG Eval Quality Gate", ""]
+
+    # If pytest crashed before running any tests, surface the traceback directly.
+    if not curr:
+        lines.append("❌ **No eval cases ran (`0` results in `eval_results.json`).** Pytest likely failed during import or setup.")
+        log_path = Path(args.pytest_log)
+        if log_path.exists():
+            tail = "\n".join(log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-60:])
+            lines.extend(["", "### Pytest Output (last 60 lines)", "```text", tail, "```"])
+        Path(args.out).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print(f"Quality gate FAILED (0 cases ran). Details written to {args.out}")
+        sys.exit(1)
+
+    lines.extend([
         "| Case | Category | Metric | Baseline | PR | Delta | Status |",
         "| :--- | :--- | :--- | :---: | :---: | :---: | :---: |",
-    ]
+    ])
 
     failed_gate = False
-    regressions: list[str] = []
+    failure_details: list[str] = []
 
     for case_id in sorted(set(base.keys()) | set(curr.keys())):
         b_item = base.get(case_id, {})
@@ -42,29 +54,29 @@ def main() -> None:
         if c_item is None:
             failed_gate = True
             lines.append(f"| `{case_id}` | - | *(missing)* | - | - | - | ❌ MISSING |")
-            regressions.append(f"{case_id}: missing from current run")
+            failure_details.append(f"- **`{case_id}`**: missing from current run")
             continue
 
         category = c_item.get("category", "-")
         b_metrics = b_item.get("metrics", {})
         c_metrics = c_item.get("metrics", {})
+        c_reasons = c_item.get("reasons", {})
 
         if c_item.get("error"):
             failed_gate = True
-            lines.append(
-                f"| `{case_id}` | {category} | *(error)* | - | - | - | ❌ ERROR |"
-            )
-            regressions.append(f"{case_id}: {c_item['error']}")
+            lines.append(f"| `{case_id}` | {category} | *(error)* | - | - | - | ❌ ERROR |")
+            failure_details.append(f"- **`{case_id}`** *(error)*: `{c_item['error']}`")
             continue
 
         if not c_item.get("passed", False):
             failed_gate = True
-            regressions.append(f"{case_id}: failed threshold check")
 
         all_metrics = sorted(set(b_metrics.keys()) | set(c_metrics.keys()))
         if not all_metrics:
             status = "✅ PASS" if c_item.get("passed") else "❌ FAIL"
             lines.append(f"| `{case_id}` | {category} | *(no metrics)* | - | - | - | {status} |")
+            if not c_item.get("passed"):
+                failure_details.append(f"- **`{case_id}`**: failed with no recorded metrics")
             continue
 
         for metric in all_metrics:
@@ -82,12 +94,21 @@ def main() -> None:
                 regressed = False
 
             passed_case = bool(c_item.get("passed", False))
+            reason = c_reasons.get(metric)
+
             if regressed:
                 status = "❌ REGRESSED"
                 failed_gate = True
-                regressions.append(f"{case_id} ({metric}): {b_str} -> {c_str} ({d_str})")
+                detail = f"- **`{case_id}` — {metric}** (`{b_str}` → `{c_str}`, `{d_str}`)"
+                if reason:
+                    detail += f": {reason}"
+                failure_details.append(detail)
             elif not passed_case:
                 status = "❌ FAIL"
+                detail = f"- **`{case_id}` — {metric}** (score `{c_str}`)"
+                if reason:
+                    detail += f": {reason}"
+                failure_details.append(detail)
             else:
                 status = "✅ PASS"
 
@@ -102,18 +123,13 @@ def main() -> None:
         else 0.0
     )
 
-    lines.extend(
-        [
-            "",
-            f"**Summary:** {len(curr)} cases | Avg latency: `{avg_latency:.0f} ms` | Est. app cost: `${total_cost:.5f}`",
-        ]
-    )
+    lines.extend([
+        "",
+        f"**Summary:** {len(curr)} cases | Avg latency: `{avg_latency:.0f} ms` | Est. app cost: `${total_cost:.5f}`",
+    ])
 
-    if regressions:
-        lines.append("")
-        lines.append("### Gate Failures")
-        for r in regressions:
-            lines.append(f"- {r}")
+    if failure_details:
+        lines.extend(["", "### Failure Details & Judge Reasons", *failure_details])
 
     Path(args.out).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
