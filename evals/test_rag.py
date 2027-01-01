@@ -29,7 +29,7 @@ ADVERSARIAL_PATH = ROOT / "datasets" / "adversarial_probes.json"
 RESULTS_PATH = ROOT / "eval_results.json"
 
 JUDGE_MODEL = _require_allowed_model(
-    os.getenv("DEEPEVAL_JUDGE_MODEL", "gpt-5.5"),
+    os.getenv("DEEPEVAL_JUDGE_MODEL", "gpt-4o-mini"),
     ALLOWED_CHAT_MODELS,
     "DEEPEVAL_JUDGE_MODEL",
 )
