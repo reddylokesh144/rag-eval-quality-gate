@@ -1,11 +1,13 @@
 name: RAG Quality Gate
 
+# Runs on every push to main, and on open/update (every push) of PRs into main.
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
 
+# Least-privilege token: write contents to auto-update baseline on main, write PR comments.
 permissions:
   contents: write
   pull-requests: write
@@ -14,9 +16,9 @@ jobs:
   rag-eval:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
 
@@ -26,9 +28,10 @@ jobs:
       - name: Run RAG Eval Suite
         continue-on-error: true
         env:
+          # Inject the repo secret at runtime so keys never live in git.
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_MODEL_NAME: gpt-4o-mini
-          DEEPEVAL_JUDGE_MODEL: gpt-4o-mini
+          DEEPEVAL_JUDGE_MODEL: gpt-5.5
           PROMPT_FILE: app/prompts/v1_baseline.yaml
           PYTHONPATH: .
         run: |
@@ -56,8 +59,10 @@ jobs:
             --out pr_comment.md
 
       - name: Post Sticky PR Comment
+        # Only run on PRs (pushes to main have no PR to comment on).
+        # always() ensures the score table still updates even when compare_evals.py exits 1.
         if: always() && github.event_name == 'pull_request' && hashFiles('pr_comment.md') != ''
-        uses: marocchino/sticky-pull-request-comment@v2
+        uses: marocchino/sticky-pull-request-comment@v3
         with:
           header: rag-eval-gate
           recreate: false
