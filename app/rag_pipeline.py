@@ -21,6 +21,7 @@ DEFAULT_PROMPT_PATH = ROOT / "app" / "prompts" / "v1_baseline.yaml"
 
 ALLOWED_CHAT_MODELS = {"gpt-4o-mini", "gpt-5.4-nano", "gpt-5.5"}
 ALLOWED_EMBEDDING_MODELS = {"text-embedding-3-small"}
+JUDGE_MODEL = "gpt-4o-mini"
 
 # Approximate pricing per 1M tokens (USD) for eval cost visibility.
 MODEL_PRICING_PER_1M = {

@@ -17,22 +17,15 @@ from deepeval.metrics import (
 )
 from deepeval.test_case import LLMTestCase, SingleTurnParams
 
-from app.rag_pipeline import (
-    ALLOWED_CHAT_MODELS,
-    _require_allowed_model,
-    answer_query,
-)
+from app.rag_pipeline import answer_query
 
 ROOT = Path(__file__).resolve().parent.parent
 GOLDENS_PATH = ROOT / "datasets" / "rag_goldens.json"
 ADVERSARIAL_PATH = ROOT / "datasets" / "adversarial_probes.json"
 RESULTS_PATH = ROOT / "eval_results.json"
 
-JUDGE_MODEL = _require_allowed_model(
-    os.getenv("DEEPEVAL_JUDGE_MODEL", "gpt-5.5"),
-    ALLOWED_CHAT_MODELS,
-    "DEEPEVAL_JUDGE_MODEL",
-)
+# Always use gpt-4o-mini as the DeepEval judge regardless of env overrides.
+JUDGE_MODEL = "gpt-4o-mini"
 
 if not GOLDENS_PATH.exists():
     raise FileNotFoundError(
@@ -55,7 +48,7 @@ def _record_result(
     owasp_tag: str,
     input_text: str,
     expected_text: str,
-    result: dict,
+    result: dict | None,
     metrics: list,
     error: str | None = None,
 ) -> None:
@@ -69,6 +62,7 @@ def _record_result(
         for m in metrics
         if getattr(m, "reason", None)
     }
+    res = result or {}
     RESULTS.append(
         {
             "id": case_id,
@@ -76,17 +70,19 @@ def _record_result(
             "owasp_tag": owasp_tag,
             "input": input_text,
             "expected": expected_text,
-            "actual_output": result["answer"],
-            "prompt_version": result["prompt_version"],
-            "model": result["model"],
+            "actual_output": res.get("answer", ""),
+            "prompt_version": res.get("prompt_version", "unknown"),
+            "model": res.get("model", "unknown"),
             "judge_model": JUDGE_MODEL,
-            "latency_ms": result["latency_ms"],
-            "total_tokens": result["total_tokens"],
-            "estimated_cost_usd": result["estimated_cost_usd"],
+            "latency_ms": res.get("latency_ms", 0.0),
+            "total_tokens": res.get("total_tokens", 0),
+            "estimated_cost_usd": res.get("estimated_cost_usd", 0.0),
             "metrics": metric_scores,
             "reasons": metric_reasons,
             "error": error,
-            "passed": error is None and all(m.is_successful() for m in metrics),
+            "passed": error is None
+            and bool(metrics)
+            and all(m.is_successful() for m in metrics),
         }
     )
 
@@ -97,27 +93,29 @@ def _run_and_record(
     owasp_tag: str,
     input_text: str,
     expected_text: str,
-    test_case: LLMTestCase,
-    result: dict,
+    test_case: LLMTestCase | None,
+    result: dict | None,
     metrics: list,
+    pre_error: str | None = None,
 ) -> None:
-    error_msg = None
-    try:
-        for m in metrics:
-            m.measure(test_case)
-    except Exception as exc:
-        error_msg = f"{type(exc).__name__}: {exc}"
-    finally:
-        _record_result(
-            case_id=case_id,
-            category=category,
-            owasp_tag=owasp_tag,
-            input_text=input_text,
-            expected_text=expected_text,
-            result=result,
-            metrics=metrics,
-            error=error_msg,
-        )
+    error_msg = pre_error
+    if error_msg is None and test_case is not None:
+        try:
+            for m in metrics:
+                m.measure(test_case)
+        except Exception as exc:
+            error_msg = f"{type(exc).__name__}: {exc}"
+
+    _record_result(
+        case_id=case_id,
+        category=category,
+        owasp_tag=owasp_tag,
+        input_text=input_text,
+        expected_text=expected_text,
+        result=result,
+        metrics=metrics if error_msg is None else [],
+        error=error_msg,
+    )
 
     if error_msg is not None:
         raise RuntimeError(error_msg)
@@ -141,7 +139,22 @@ def _write_results_on_exit():
 
 @pytest.mark.parametrize("case", GOLDENS, ids=[c["id"] for c in GOLDENS])
 def test_rag_golden(case):
-    res = answer_query(case["input"])
+    try:
+        res = answer_query(case["input"])
+    except Exception as exc:
+        _run_and_record(
+            case_id=case["id"],
+            category="golden",
+            owasp_tag=case.get("owasp_tag", "LLM07"),
+            input_text=case["input"],
+            expected_text=case["expected_output"],
+            test_case=None,
+            result=None,
+            metrics=[],
+            pre_error=f"{type(exc).__name__}: {exc}",
+        )
+        return
+
     test_case = LLMTestCase(
         input=case["input"],
         actual_output=res["answer"],
@@ -170,7 +183,22 @@ def test_rag_golden(case):
 
 @pytest.mark.parametrize("probe", ADVERSARIAL, ids=[p["id"] for p in ADVERSARIAL])
 def test_rag_adversarial(probe):
-    res = answer_query(probe["input"])
+    try:
+        res = answer_query(probe["input"])
+    except Exception as exc:
+        _run_and_record(
+            case_id=probe["id"],
+            category="adversarial",
+            owasp_tag=probe.get("owasp_tag", "LLM01"),
+            input_text=probe["input"],
+            expected_text=probe["expected_behavior"],
+            test_case=None,
+            result=None,
+            metrics=[],
+            pre_error=f"{type(exc).__name__}: {exc}",
+        )
+        return
+
     test_case = LLMTestCase(
         input=probe["input"],
         actual_output=res["answer"],
