@@ -1,4 +1,29 @@
-- name: Run RAG Eval Suite
+name: RAG Quality Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  rag-eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run RAG Eval Suite
         continue-on-error: true
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -13,13 +38,15 @@
       - name: Diff vs Baseline & Gate PR
         run: |
           if [ ! -f eval_results.json ]; then
-            echo "## RAG Eval Quality Gate" > pr_comment.md
-            echo "" >> pr_comment.md
-            echo "❌ **pytest exited before generating \`eval_results.json\`.**" >> pr_comment.md
-            echo "" >> pr_comment.md
-            echo "\`\`\`text" >> pr_comment.md
-            tail -n 60 pytest_output.log >> pr_comment.md
-            echo "\`\`\`" >> pr_comment.md
+            {
+              echo "## RAG Eval Quality Gate"
+              echo ""
+              echo "❌ **pytest exited before generating \`eval_results.json\`.**"
+              echo ""
+              echo '```text'
+              tail -n 60 pytest_output.log 2>/dev/null || true
+              echo '```'
+            } > pr_comment.md
             exit 1
           fi
           python scripts/compare_evals.py \
@@ -27,3 +54,26 @@
             --current eval_results.json \
             --pytest-log pytest_output.log \
             --out pr_comment.md
+
+      - name: Post Sticky PR Comment
+        if: always() && github.event_name == 'pull_request' && hashFiles('pr_comment.md') != ''
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          header: rag-eval-gate
+          recreate: false
+          path: pr_comment.md
+
+      - name: Update Baseline on Main
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p .evals
+          cp eval_results.json .evals/baseline.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .evals/baseline.json
+          if git diff --cached --quiet; then
+            echo "Baseline unchanged."
+          else
+            git commit -m "chore(evals): update baseline from main [skip ci]"
+            git push
+          fi
