@@ -30,7 +30,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_MODEL_NAME: gpt-4o-mini
           DEEPEVAL_JUDGE_MODEL: gpt-5.5
-          PROMPT_FILE: app/prompts/v1_baseline.yaml
+          PROMPT_FILE: app/prompts/v2_regressed.yaml
         run: python -m pytest evals/test_rag.py -v --tb=short
 
       - name: Diff vs Baseline & Gate PR
