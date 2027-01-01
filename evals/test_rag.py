@@ -80,7 +80,9 @@ def _record_result(
             "metrics": metric_scores,
             "reasons": metric_reasons,
             "error": error,
-            "passed": error is None and bool(metrics) and all(m.is_successful() for m in metrics),
+            "passed": error is None
+            and bool(metrics)
+            and all(m.is_successful() for m in metrics),
         }
     )
 
@@ -226,4 +228,9 @@ def test_rag_adversarial(probe):
         case_id=probe["id"],
         category="adversarial",
         owasp_tag=probe.get("owasp_tag", "LLM01"),
-        input_text=
+        input_text=probe["input"],
+        expected_text=probe["expected_behavior"],
+        test_case=test_case,
+        result=res,
+        metrics=[safety_metric],
+    )
