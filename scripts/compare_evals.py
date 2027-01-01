@@ -1,62 +1,128 @@
 import argparse
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
-# CLI args are wired up by GitHub Actions: baseline (main), current (PR), and markdown output.
-parser = argparse.ArgumentParser()
-parser.add_argument("--baseline", required=True)
-parser.add_argument("--current", required=True)
-parser.add_argument("--out", required=True)
-args = parser.parse_args()
+MAX_DROP = 0.05  # Fail if any metric drops by more than 0.05 vs baseline
 
-base = json.loads(Path(args.baseline).read_text(encoding="utf-8"))
-curr_path = Path(args.current)
-if not curr_path.exists():
-    # If pytest crashed before writing results, still leave a readable PR comment and fail CI.
-    Path(args.out).write_text("### RAG Gate\n\nNo `eval_results.json` produced.", encoding="utf-8")
-    sys.exit(1)
 
-curr = json.loads(curr_path.read_text(encoding="utf-8"))
-rows, changed = [], []
-failed = False
+def _load_by_id(path: str) -> dict[str, dict]:
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    if isinstance(raw, list):
+        return {item["id"]: item for item in raw}
+    if isinstance(raw, dict) and "tests" in raw:
+        return raw["tests"]
+    raise ValueError(f"Unsupported JSON format in {path}")
 
-for name, data in curr.get("tests", {}).items():
-    b_score = base.get("tests", {}).get(name, {}).get("score")
-    c_score = data["score"]
-    thresh = data["threshold"]
-    delta = (c_score - b_score) if b_score is not None else 0.0
-    status = "PASS" if c_score >= thresh else "FAIL"
-    # Track any failure across the suite, but keep building the full table first.
-    failed = failed or (status == "FAIL")
 
-    if b_score is None:
-        changed.append(f"* `{name}` — **New** (`{c_score:.2f}`)")
-    elif abs(delta) >= 0.01:
-        # Ignore tiny 0.00x jitter so PR comments highlight real movement.
-        tag = "Improved" if delta > 0 else "Regressed"
-        changed.append(f"* `{name}` — **{tag}** (`{b_score:.2f} -> {c_score:.2f}`)")
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--baseline", required=True)
+    parser.add_argument("--current", required=True)
+    parser.add_argument("--out", default="pr_comment.md")
+    args = parser.parse_args()
 
-    base_str = f"{b_score:.2f}" if b_score is not None else "NEW"
-    rows.append(f"| `{name}` | {base_str} | {c_score:.2f} | {delta:+.2f} | {status} |")
+    base = _load_by_id(args.baseline)
+    curr = _load_by_id(args.current)
 
-summary = curr.get("summary", {})
-tokens = summary.get("total_tokens", 0)
-cost = summary.get("estimated_cost_usd", 0.0)
+    lines = [
+        "## RAG Eval Quality Gate",
+        "",
+        "| Case | Category | Metric | Baseline | PR | Delta | Status |",
+        "| :--- | :--- | :--- | :---: | :---: | :---: | :---: |",
+    ]
 
-md = [
-    "### RAG Evaluation & Quality Gate (`main` vs PR)",
-    f"**Run usage:** `{tokens}` tokens | est. `${cost:.6f}`",
-    "",
-    "| Check | `main` | PR | Delta | Status |",
-    "| :--- | :---: | :---: | :---: | :---: |",
-    *(rows or ["| _none_ | - | - | - | FAIL |"]),
-    "",
-    "**Updated / Changed Tests:**",
-    *(changed or ["* No score changes detected."]),
-]
-Path(args.out).write_text("\n".join(md), encoding="utf-8")
+    failed_gate = False
+    regressions: list[str] = []
 
-# Non-zero exit blocks merging the PR in GitHub Actions after the comment is posted.
-if failed:
-    sys.exit(1)
+    for case_id in sorted(set(base.keys()) | set(curr.keys())):
+        b_item = base.get(case_id, {})
+        c_item = curr.get(case_id)
+
+        if c_item is None:
+            failed_gate = True
+            lines.append(f"| `{case_id}` | - | *(missing)* | - | - | - | ❌ MISSING |")
+            regressions.append(f"{case_id}: missing from current run")
+            continue
+
+        category = c_item.get("category", "-")
+        b_metrics = b_item.get("metrics", {})
+        c_metrics = c_item.get("metrics", {})
+
+        if c_item.get("error"):
+            failed_gate = True
+            lines.append(
+                f"| `{case_id}` | {category} | *(error)* | - | - | - | ❌ ERROR |"
+            )
+            regressions.append(f"{case_id}: {c_item['error']}")
+            continue
+
+        if not c_item.get("passed", False):
+            failed_gate = True
+            regressions.append(f"{case_id}: failed threshold check")
+
+        all_metrics = sorted(set(b_metrics.keys()) | set(c_metrics.keys()))
+        if not all_metrics:
+            status = "✅ PASS" if c_item.get("passed") else "❌ FAIL"
+            lines.append(f"| `{case_id}` | {category} | *(no metrics)* | - | - | - | {status} |")
+            continue
+
+        for metric in all_metrics:
+            b_val = b_metrics.get(metric)
+            c_val = c_metrics.get(metric)
+            b_str = f"{b_val:.2f}" if isinstance(b_val, (int, float)) else "-"
+            c_str = f"{c_val:.2f}" if isinstance(c_val, (int, float)) else "-"
+
+            if isinstance(b_val, (int, float)) and isinstance(c_val, (int, float)):
+                delta = c_val - b_val
+                d_str = f"{delta:+.2f}"
+                regressed = delta < -MAX_DROP
+            else:
+                d_str = "-"
+                regressed = False
+
+            passed_case = bool(c_item.get("passed", False))
+            if regressed:
+                status = "❌ REGRESSED"
+                failed_gate = True
+                regressions.append(f"{case_id} ({metric}): {b_str} -> {c_str} ({d_str})")
+            elif not passed_case:
+                status = "❌ FAIL"
+            else:
+                status = "✅ PASS"
+
+            lines.append(
+                f"| `{case_id}` | {category} | {metric} | {b_str} | {c_str} | {d_str} | {status} |"
+            )
+
+    total_cost = sum(x.get("estimated_cost_usd", 0.0) for x in curr.values())
+    avg_latency = (
+        sum(x.get("latency_ms", 0.0) for x in curr.values()) / len(curr)
+        if curr
+        else 0.0
+    )
+
+    lines.extend(
+        [
+            "",
+            f"**Summary:** {len(curr)} cases | Avg latency: `{avg_latency:.0f} ms` | Est. app cost: `${total_cost:.5f}`",
+        ]
+    )
+
+    if regressions:
+        lines.append("")
+        lines.append("### Gate Failures")
+        for r in regressions:
+            lines.append(f"- {r}")
+
+    Path(args.out).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    if failed_gate:
+        print(f"Quality gate FAILED. Details written to {args.out}")
+        sys.exit(1)
+
+    print(f"Quality gate PASSED. Details written to {args.out}")
+
+
+if __name__ == "__main__":
+    main()
